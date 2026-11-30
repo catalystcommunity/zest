@@ -4,6 +4,9 @@ id: zest-pr
 name: Zest PR
 description: "Check a pull request. Nothing here needs a secret."
 
+status:
+  context: Reactorcide Jobs
+
 on:
   events:
     - pull_request_opened
