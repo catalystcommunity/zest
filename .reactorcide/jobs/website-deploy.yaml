@@ -21,7 +21,7 @@ job:
   disable_run_local: true
 environment:
   ZEST_JOB: website-deploy
-  GITHUB_PAT: "${secret:catalystcommunity/ci:githubpat}"
+  VCSSTAR_GIT_TOKEN: "${secret:catalystcommunity/zest/website-release:git}"
   REGISTRY: "containers.catalystsquad.com"
   REGISTRY_PATH: "public/catalystcommunity/zest-website"
   REGISTRY_USER: "${secret:catalystcommunity/registry:user}"

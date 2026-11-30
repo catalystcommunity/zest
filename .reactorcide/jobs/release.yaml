@@ -17,5 +17,5 @@ job:
   disable_run_local: true
 environment:
   ZEST_JOB: release
-  GITHUB_PAT: "${secret:catalystcommunity/ci:githubpat}"
+  VCSSTAR_GIT_TOKEN: "${secret:catalystcommunity/zest/package-release:git}"
   NPM_TOKEN: "${secret:catalystcommunity/ci:npmpublish}"

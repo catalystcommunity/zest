@@ -101,7 +101,7 @@ class ReleaseJobTests(unittest.TestCase):
         self.environment = {
             "HOME": str(self.home),
             "RC_ARTIFACT_DIR": str(self.base / "artifacts"),
-            "GITHUB_PAT": PAT,
+            "VCSSTAR_GIT_TOKEN": PAT,
             "NPM_TOKEN": TOKEN,
             "FAKE_NPM_LOG": str(self.npm_log),
             "GIT_CONFIG_NOSYSTEM": "1",
@@ -115,6 +115,9 @@ class ReleaseJobTests(unittest.TestCase):
 
         self.log_lines = []
         self.plugin = load_plugin(self.log_lines)
+        self.verify_checkout = self.plugin._verify_release_checkout
+        self.plugin._verify_release_checkout = mock.Mock()
+        os.environ["REACTORCIDE_SHA"] = git_output(self.root, "rev-parse", "HEAD")
         self.plugin._tools_command = lambda *verb: [sys.executable, "-m", "zest_tools", *verb]
         self.plugin._node_environment = lambda code_dir: {"PATH": os.pathsep.join([str(fake_bin), os.environ["PATH"]])}
         # The real npm comes from .deps, through zest_tools, in the child processes
@@ -126,6 +129,7 @@ class ReleaseJobTests(unittest.TestCase):
         git(self.root, "add", "--all")
         git(self.root, "commit", "--message", subject)
         git(self.root, "push", "origin", "main")
+        os.environ["REACTORCIDE_SHA"] = git_output(self.root, "rev-parse", "HEAD")
 
     def npm_calls(self):
         return self.npm_log.read_text().splitlines()
@@ -198,6 +202,26 @@ class ReleaseJobTests(unittest.TestCase):
         staged = [call for call in self.npm_calls() if call.startswith("stage publish") and "--dry-run" not in call]
         self.assertTrue(any("alpha" in call for call in staged))
 
+    def test_release_origin_and_evaluated_commit(self):
+        with mock.patch.object(self.plugin, "RELEASE_REPOSITORY", str(self.remote)), mock.patch.dict(
+            os.environ, REACTORCIDE_CI_SOURCE_URL=str(self.remote)
+        ):
+            self.verify_checkout(self.root)
+            git(self.root, "remote", "set-url", "--push", "origin", "https://github.com/catalystcommunity/zest.git")
+            with self.assertRaisesRegex(RuntimeError, "origin"):
+                self.verify_checkout(self.root)
+
+    def test_pr_must_contain_the_evaluated_base(self):
+        base = git_output(self.root, "rev-parse", "HEAD")
+        self.change("fix: repair alpha", "packages/alpha/src/index.js")
+        head = git_output(self.root, "rev-parse", "HEAD")
+        with mock.patch.dict(os.environ, REACTORCIDE_PR_NUMBER="1", REACTORCIDE_SHA=head, REACTORCIDE_DIFF_BASE=base), mock.patch.object(self.plugin, "_tools"):
+            self.plugin.conventional_commits(self.root)
+            git(self.root, "checkout", "--detach", base)
+            os.environ.update(REACTORCIDE_SHA=base, REACTORCIDE_DIFF_BASE=head)
+            with self.assertRaisesRegex(RuntimeError, "evaluated base"):
+                self.plugin.conventional_commits(self.root)
+
     def test_each_job_name_has_a_job_file(self):
         for name in self.plugin.JOBS:
             text = (REPOSITORY_ROOT / ".reactorcide" / "jobs" / f"{name}.yaml").read_text()
@@ -235,7 +259,7 @@ class WorkflowContractTests(unittest.TestCase):
 
 class WebsiteDeployTests(unittest.TestCase):
     SECRETS = {
-        "GITHUB_PAT": PAT,
+        "VCSSTAR_GIT_TOKEN": PAT,
         "REGISTRY": "registry.example.com",
         "REGISTRY_PATH": "public/zest-website",
         "REGISTRY_USER": "robot",
@@ -291,13 +315,18 @@ class WebsiteDeployTests(unittest.TestCase):
             children.append({**os.environ, **(env or {})})
             return True
 
+        real_run = subprocess.run
+
         def fake_subprocess(command, **options):
+            if command[:2] == ["git", "credential-store"]:
+                return real_run(command, **options)
             commands.append(command)
             children.append(options.get("env") or dict(os.environ))
             inputs.append(options.get("input") or "")
             return subprocess.CompletedProcess(command, 0, stdout="kind: Namespace\n")
 
         with mock.patch.dict(os.environ, {**self.SECRETS, "HOME": str(self.base / "home")}), \
+                mock.patch.object(self.plugin, "_verify_release_checkout"), \
                 mock.patch.object(self.plugin, "website_release", return_value=found), \
                 mock.patch.object(self.plugin, "_tools") as tools, \
                 mock.patch.object(self.plugin, "_ensure_deploy_tools"), \
@@ -305,7 +334,7 @@ class WebsiteDeployTests(unittest.TestCase):
                 mock.patch.object(self.plugin, "_run", side_effect=fake_run), \
                 mock.patch.object(self.plugin.subprocess, "run", side_effect=fake_subprocess):
             self.plugin.website_deploy(self.base)
-            leaked = [name for name in self.SECRETS if name.endswith(("PAT", "PASSWORD", "CONTENT")) and name in os.environ]
+            leaked = [name for name in self.SECRETS if name.endswith(("TOKEN", "PASSWORD", "CONTENT")) and name in os.environ]
         self.assertEqual(leaked, [])
         return tools, commands, children, inputs
 

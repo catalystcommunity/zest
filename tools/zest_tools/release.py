@@ -233,10 +233,15 @@ def stamp(root: Path = REPOSITORY_ROOT) -> None:
     if (root / ".git" / "shallow").exists():
         run(["git", "fetch", "--unshallow", "origin"], cwd=root)
     run(["git", "fetch", "--tags", "--force", "origin"], cwd=root)
-    pull = run(["git", "pull", "--rebase", "origin", "main"], cwd=root, check=False)
-    if not pull.ok:
-        run(["git", "rebase", "--abort"], cwd=root, check=False)
-        raise ToolFailed("This tree could not move to the head of main. Nothing is stamped.")
+    if expected := os.environ.get("REACTORCIDE_SHA"):
+        remote = run(["git", "ls-remote", "--refs", "origin", "refs/heads/main"], cwd=root, capture=True, quiet=True)
+        if _head(root) != expected or remote.stdout.split() != [expected, "refs/heads/main"]:
+            raise ToolFailed("Main differs from the evaluated merge commit. Nothing is stamped.")
+    else:
+        pull = run(["git", "pull", "--rebase", "origin", "main"], cwd=root, check=False)
+        if not pull.ok:
+            run(["git", "rebase", "--abort"], cwd=root, check=False)
+            raise ToolFailed("This tree could not move to the head of main. Nothing is stamped.")
 
     plan = compute_plan(root)
     (artifacts / MARKER).write_text(json.dumps({"base": _head(root), "packages": plan}, indent=2) + "\n")

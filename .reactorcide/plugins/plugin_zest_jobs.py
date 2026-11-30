@@ -25,6 +25,8 @@ from typing import Callable, Dict, List
 from src.logging import log_stdout
 from src.plugins import Plugin, PluginContext, PluginPhase
 
+RELEASE_REPOSITORY = "https://vcsstar.catalystsquad.com/catalystcommunity/zest.git"
+
 
 def _run(
     command: List[str],
@@ -68,6 +70,15 @@ def _tools(code_dir: Path, *verb: str) -> None:
 
 
 def conventional_commits(code_dir: Path) -> None:
+    if os.environ.get("REACTORCIDE_PR_NUMBER"):
+        base = os.environ["REACTORCIDE_DIFF_BASE"]
+        head = os.environ["REACTORCIDE_SHA"]
+        if _git_output(code_dir, "rev-parse", "HEAD") != head:
+            raise RuntimeError("The PR checkout differs from the evaluated head.")
+        if _git_output(code_dir, "rev-parse", "--is-shallow-repository") == "true":
+            _run(["git", "fetch", "--unshallow", "origin"], cwd=code_dir)
+        if not _run(["git", "merge-base", "--is-ancestor", base, head], cwd=code_dir, check=False):
+            raise RuntimeError("Update the PR branch to include the evaluated base.")
     _tools(code_dir, "commits", "check")
 
 
@@ -85,12 +96,33 @@ def audit(code_dir: Path) -> None:
     _tools(code_dir, "audit")
 
 
+def _git_output(code_dir: Path, *args: str) -> str:
+    return subprocess.check_output(["git", *args], cwd=code_dir, text=True).strip()
+
+
+def _verify_release_checkout(code_dir: Path) -> None:
+    for flags in ([], ["--push"]):
+        urls = _git_output(code_dir, "remote", "get-url", *flags, "--all", "origin").splitlines()
+        if urls != [RELEASE_REPOSITORY]:
+            raise RuntimeError("The release needs the Zest VCSStar origin for fetch and push.")
+    if os.environ.get("REACTORCIDE_CI_SOURCE_URL") != RELEASE_REPOSITORY:
+        raise RuntimeError("The trusted CI checkout must come from Zest on VCSStar.")
+    sha = _git_output(code_dir, "rev-parse", "HEAD")
+    if sha != os.environ.get("REACTORCIDE_SHA"):
+        raise RuntimeError("The release checkout differs from the evaluated merge commit.")
+    if _git_output(code_dir, "ls-remote", "--refs", "origin", "refs/heads/main").split() != [sha, "refs/heads/main"]:
+        raise RuntimeError("Main has moved since the evaluated merge. Stop this release.")
+
+
 def _git_credentials(code_dir: Path, token: str) -> None:
-    """Let git push as the CI identity. A token in a remote URL shows in `git remote -v`."""
-    credentials = Path.home() / ".git-credentials"
-    credentials.write_text(f"https://x-access-token:{token}@github.com\n")
-    credentials.chmod(0o600)
-    _run(["git", "config", "--global", "credential.helper", "store"], cwd=code_dir)
+    _verify_release_checkout(code_dir)
+    _run(["git", "config", "--local", f"credential.{RELEASE_REPOSITORY}.useHttpPath", "true"], cwd=code_dir)
+    _run(["git", "config", "--local", f"credential.{RELEASE_REPOSITORY}.helper", "store"], cwd=code_dir)
+    subprocess.run(
+        ["git", "credential-store", "--file", str(Path.home() / ".git-credentials"), "store"],
+        input=f"url={RELEASE_REPOSITORY}\nusername=git\npassword={token}\n\n",
+        text=True, cwd=code_dir, check=True,
+    )
     _run(["git", "config", "--global", "user.name", "catalystcommunityci"], cwd=code_dir)
     _run(["git", "config", "--global", "user.email", "ci@catalystcommunity.org"], cwd=code_dir)
 
@@ -133,10 +165,10 @@ def release(code_dir: Path) -> None:
     staged version with 2FA.
     """
     wanted = {
-        "GITHUB_PAT": "the git grant, `catalystcommunity/ci:githubpat`",
+        "VCSSTAR_GIT_TOKEN": "the Zest package release identity",
         "NPM_TOKEN": "the npm staging grant, `catalystcommunity/ci:npmpublish`",
     }
-    values = {name: os.environ.get(name, "").strip() for name in wanted}
+    values = {name: os.environ.pop(name, "").strip() for name in wanted}
     missing = [f"  {name}: {purpose}" for name, purpose in wanted.items() if not values[name]]
     if missing:
         raise RuntimeError("The release refuses rather than half-publishing. Missing:\n" + "\n".join(missing))
@@ -144,7 +176,7 @@ def release(code_dir: Path) -> None:
     os.environ["ZEST_RELEASE"] = "1"
     artifacts = Path(os.environ.get("RC_ARTIFACT_DIR", code_dir / "dist-release"))
 
-    _git_credentials(code_dir, values["GITHUB_PAT"])
+    _git_credentials(code_dir, values["VCSSTAR_GIT_TOKEN"])
     _tools(code_dir, "deps")
     _tools(code_dir, "release", "stamp")
     marker = json.loads((artifacts / "release.json").read_text())
@@ -301,7 +333,7 @@ def website_deploy(code_dir: Path) -> None:
     The secrets leave the environment first, so no child process gets them. They go only into
     the git credentials, the docker config, the kubeconfig, and the stdin of one `kubectl apply`.
     """
-    names = ("GITHUB_PAT", "REGISTRY", "REGISTRY_PATH", "REGISTRY_USER", "REGISTRY_PASSWORD", "KUBECONFIG_CONTENT", "K8S_NAMESPACE", "HELM_RELEASE")
+    names = ("VCSSTAR_GIT_TOKEN", "REGISTRY", "REGISTRY_PATH", "REGISTRY_USER", "REGISTRY_PASSWORD", "KUBECONFIG_CONTENT", "K8S_NAMESPACE", "HELM_RELEASE")
     values = {name: os.environ.pop(name, "").strip() for name in names}
     missing = [name for name, value in values.items() if not value]
     if missing:
@@ -309,7 +341,7 @@ def website_deploy(code_dir: Path) -> None:
 
     website = code_dir / "website"
     domain = website_domain(website)
-    _git_credentials(code_dir, values["GITHUB_PAT"])
+    _git_credentials(code_dir, values["VCSSTAR_GIT_TOKEN"])
     found = website_release(code_dir)
     if found is None:
         log_stdout("No site release: no commit since the last website tag changes what the site shows.")
