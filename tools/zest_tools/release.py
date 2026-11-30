@@ -222,10 +222,10 @@ def _head(root: Path) -> str:
 
 
 def stamp(root: Path = REPOSITORY_ROOT) -> None:
-    """Move to the head of main, compute the versions from it, and write them. No commit and no push.
+    """Compute and write package versions from main.
 
-    The move comes first. A `feat:` that merges while this job runs would otherwise
-    ship in a patch release, and its minor bump would never apply.
+    In CI, the checkout and remote main must match the tested merge commit.
+    A local release rebases onto main before it computes the versions.
     """
     _require_release()
     artifacts = artifact_directory(root)
