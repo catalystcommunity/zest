@@ -70,6 +70,7 @@ class ReleaseRepository(unittest.TestCase):
             "RC_ARTIFACT_DIR": str(base / "artifacts"),
         })
         environment.start()
+        os.environ.pop("REACTORCIDE_SHA", None)
         self.addCleanup(environment.stop)
         self.artifacts = base / "artifacts"
 
@@ -261,6 +262,9 @@ class FullFlowTests(ReleaseRepository):
         git(other, "push", "origin", "main")
 
         self.commit("fix: repair alpha", "packages/alpha/src/index.js")
+        with mock.patch.dict(os.environ, REACTORCIDE_SHA=git_output(self.root, "rev-parse", "HEAD")):
+            with self.assertRaisesRegex(ToolFailed, "evaluated merge"):
+                release.stamp(self.root)
         self.release_steps()
         self.assertIn("beta/v0.3.0", git_output(self.remote, "tag").split())
 
