@@ -1227,3 +1227,156 @@ describe('register validation and row options', () => {
         expect(cellElement(sheet, 'A2').textContent).toBe('2');
     });
 });
+
+describe('sorted records', () => {
+    const SORT_COLUMNS = [
+        {key: 'item', title: 'Item', validate: v.text({required: true}), sortable: true},
+        {key: 'quantity', title: 'Quantity', validate: v.uint({required: true}), sortable: true},
+        {key: 'price', title: 'Price', validate: v.decimal({scale: 2})},
+        {title: 'Total', formula: '=B1*C1'},
+    ];
+    const RECORDS = [
+        {id: 1, item: 'Tape', quantity: 10, price: '1.50'},
+        {id: 2, item: 'glue', quantity: 2, price: '2.00'},
+        {id: 3, item: 'Bolts', quantity: 30, price: '0.10'},
+    ];
+    const sorted = (attributes = {}) => {
+        const sheet = make({'entry-rows': '1', ...attributes});
+        sheet.setColumns(SORT_COLUMNS);
+        sheet.records = RECORDS;
+        flushRenders();
+        return sheet;
+    };
+    const items = (sheet) => [0, 1, 2].map(row => sheet.model.getInput(row, 0));
+    const heads = (sheet) => [...sheet.querySelectorAll('.zest-head')].filter(head => !head.hidden);
+    const pressSort = (sheet, col) => {
+        const button = heads(sheet).find(head => head.dataset.col === String(col)).querySelector('[data-kind="sort"]');
+        button.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0}));
+        flushRenders();
+    };
+
+    it('sorts the rows by a sortable column, and keeps `records` as the application gave it', () => {
+        const sheet = sorted();
+        expect(sheet.sortBy('item', 'ascending')).toBe(true);
+        flushRenders();
+        expect(items(sheet)).toEqual(['Bolts', 'glue', 'Tape']);
+        expect(sheet.records).toBe(RECORDS);
+        expect(sheet.rowKey(0)).toBe(3);
+        // The formula of a calculated column follows its row
+        expect(sheet.getValue(0, 3)).toBe(3);
+        sheet.sortBy('quantity', 'descending');
+        expect([0, 1, 2].map(row => sheet.model.getInput(row, 1))).toEqual(['30', '10', '2']);
+        sheet.sortBy(null);
+        expect(items(sheet)).toEqual(['Tape', 'glue', 'Bolts']);
+        expect(sheet.sortKey).toBe(null);
+        expect(sheet.sortDirection).toBe(null);
+    });
+
+    it('keeps the sort when new records come', () => {
+        const sheet = sorted();
+        sheet.sortBy('item');
+        sheet.records = [...RECORDS, {id: 4, item: 'Clamps', quantity: 1, price: '3.00'}];
+        flushRenders();
+        expect([0, 1, 2, 3].map(row => sheet.model.getInput(row, 0))).toEqual(['Bolts', 'Clamps', 'glue', 'Tape']);
+        expect(sheet.rowState(4)).toBe('empty');
+    });
+
+    it('moves a changed row with its record, and keeps the entry rows last', () => {
+        const sheet = sorted({'submit-on': 'manual'});
+        sheet.onSubmitRow = vi.fn();
+        sheet.selection = 'A1';
+        type(sheet, 'Zinc');
+        key(sheet, {key: 'Enter'});
+        sheet.selection = 'A1';
+        expect(sheet.rowState(0)).toBe('changed');
+        sheet.sortBy('item');
+        flushRenders();
+        // The row of Tape sorts by its record, not by the text of the person
+        expect(sheet.model.getInput(2, 0)).toBe('Zinc');
+        expect(sheet.rowState(2)).toBe('changed');
+        expect(sheet.rowKey(2)).toBe(1);
+        expect(sheet.activeAddress).toBe('A3');
+        expect(sheet.rowState(3)).toBe('empty');
+    });
+
+    it('does not sort a column without sortable, and refuses a sheet with no records', () => {
+        const sheet = sorted();
+        expect(() => sheet.sortBy('price')).toThrow(/sortable/);
+        expect(sheet.toggleSort('price')).toBe(false);
+        const plain = make();
+        expect(() => plain.sortBy('item')).toThrow(/records/);
+        expect(plain.querySelectorAll('.zest-sort:not([hidden])')).toHaveLength(0);
+    });
+
+    it('shows a sort button on sortable headers only, and the button toggles the sort', () => {
+        const sheet = sorted();
+        const events = [];
+        sheet.addEventListener('spreadsheet-sort', e => events.push(e.detail));
+        const shown = heads(sheet).filter(head => !head.querySelector('.zest-sort').hidden).map(head => head.dataset.col);
+        expect(shown).toEqual(['0', '1']);
+        pressSort(sheet, 0);
+        expect(items(sheet)).toEqual(['Bolts', 'glue', 'Tape']);
+        expect(heads(sheet)[0].getAttribute('aria-sort')).toBe('ascending');
+        pressSort(sheet, 0);
+        expect(items(sheet)).toEqual(['Tape', 'glue', 'Bolts']);
+        expect(heads(sheet)[0].getAttribute('aria-sort')).toBe('descending');
+        pressSort(sheet, 0);
+        expect(items(sheet)).toEqual(['Tape', 'glue', 'Bolts']);
+        expect(heads(sheet)[0].hasAttribute('aria-sort')).toBe(false);
+        expect(events).toEqual([{key: 'item', direction: 'ascending'}, {key: 'item', direction: 'descending'}, {key: null, direction: null}]);
+        expect(sheet.querySelector('[aria-live]').textContent).toBe('Not sorted');
+    });
+
+    it('lets the application stop a sort', () => {
+        const sheet = sorted();
+        sheet.addEventListener('spreadsheet-sort', e => e.preventDefault());
+        pressSort(sheet, 1);
+        expect(sheet.sortKey).toBe(null);
+        expect(items(sheet)).toEqual(['Tape', 'glue', 'Bolts']);
+    });
+
+    it('with sort="external", sends the event and shows the sort, and the application sorts', () => {
+        const sheet = sorted({sort: 'external'});
+        sheet.addEventListener('spreadsheet-sort', e => {
+            const {key, direction} = e.detail;
+            const list = [...RECORDS];
+            if (key) { list.sort((a, b) => (a[key] - b[key]) * (direction === 'descending' ? -1 : 1)); }
+            sheet.records = list;
+        });
+        pressSort(sheet, 1);
+        expect([0, 1, 2].map(row => sheet.model.getInput(row, 1))).toEqual(['2', '10', '30']);
+        expect(heads(sheet)[1].getAttribute('aria-sort')).toBe('ascending');
+        expect(sheet.sortKey).toBe('quantity');
+    });
+
+    it('sorts the active column with Alt+Shift+S and the actions', () => {
+        const sheet = sorted();
+        sheet.selection = 'B2';
+        expect(sheet.actions.sortAscending.enabled).toBe(true);
+        expect(sheet.actions.clearSort.enabled).toBe(false);
+        key(sheet, {key: 'S', code: 'KeyS', altKey: true, shiftKey: true});
+        expect([0, 1, 2].map(row => sheet.model.getInput(row, 1))).toEqual(['2', '10', '30']);
+        // The active row follows its record
+        expect(sheet.activeAddress).toBe('B1');
+        sheet.actions.sortDescending.trigger();
+        expect([0, 1, 2].map(row => sheet.model.getInput(row, 1))).toEqual(['30', '10', '2']);
+        expect(sheet.actions.clearSort.enabled).toBe(true);
+        sheet.actions.clearSort.trigger();
+        expect(items(sheet)).toEqual(['Tape', 'glue', 'Bolts']);
+        sheet.selection = 'C1';
+        expect(sheet.actions.sortAscending.enabled).toBe(false);
+    });
+
+    it('uses sortValue, and drops the sort when its column goes away', () => {
+        const sheet = sorted();
+        sheet.setColumns([{...SORT_COLUMNS[0], sortValue: record => record.item.length}, ...SORT_COLUMNS.slice(1)]);
+        sheet.sortBy('item');
+        expect(items(sheet)).toEqual(['Tape', 'glue', 'Bolts']);
+        sheet.sortBy('item', 'descending');
+        expect(items(sheet)).toEqual(['Bolts', 'Tape', 'glue']);
+        sheet.setColumns(SORT_COLUMNS.slice(1));
+        flushRenders();
+        expect(sheet.sortKey).toBe(null);
+        expect([0, 1, 2].map(row => sheet.model.getInput(row, 0))).toEqual(['10', '2', '30']);
+    });
+});

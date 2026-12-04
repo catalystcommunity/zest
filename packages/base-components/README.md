@@ -115,6 +115,10 @@ To keep the focus in a field when the user presses a button in its popup, call `
 
 `tokenAliases('check-box')` gives the private aliases (`--_face`, `--_border`, and the others) in the token order: widget, family, global, system color. Put the result in the rule of the outer element of the component. `visuallyHidden` is CSS for text that only a screen reader reads.
 
+## Sort
+
+`sortOrder(items, column, direction, locale)` gives the order of the item indexes, sorted by a column, with no DOM. `column` is `{key, sortValue}`: the value is `item[key]`, or `sortValue(item)`. `direction` is `ascending` or `descending`. Numbers, dates, and booleans sort by value. Text sorts in the locale order, and a number in text sorts by its value ("item 2" before "item 10"). The sort is stable. An empty value, or a value that is not a number (`NaN`, an invalid date), goes last in both directions. `table-view` and `spread-sheet` use it, so that they sort in the same way.
+
 ## Rules for a Zest Component
 
 These rules make the components work together, as the parts of one GUI toolkit.

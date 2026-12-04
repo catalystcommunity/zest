@@ -1,4 +1,4 @@
-import { BaseComponent, createElementOf, defineElements, observeResize, placePopup, tagFor, tokenAliases, visuallyHidden } from "@catalystcommunity/base-components";
+import { BaseComponent, createElementOf, defineElements, observeResize, placePopup, sortOrder, tagFor, tokenAliases, visuallyHidden } from "@catalystcommunity/base-components";
 import { DateTimePicker } from "@catalystcommunity/date-time-picker";
 import { Action, ShortcutMap } from "@catalystcommunity/actions";
 import { attachTypeahead } from "@catalystcommunity/controls";
@@ -109,6 +109,35 @@ spread-sheet, :host {
     background: var(--_header-selected);
     font-weight: bold;
     text-decoration: underline;
+}
+.zest-sheet .zest-sort {
+    position: absolute;
+    top: 0;
+    inset-inline-end: 12px;
+    padding-inline: 0.25em;
+    cursor: pointer;
+    opacity: 0.55;
+}
+.zest-sheet .zest-sort::after {
+    content: '⇅';
+}
+.zest-sheet .zest-sort[data-sort="ascending"]::after {
+    content: '▲';
+}
+.zest-sheet .zest-sort[data-sort="descending"]::after {
+    content: '▼';
+}
+.zest-sheet .zest-sort:hover, .zest-sheet .zest-sort.zest-sorted {
+    opacity: 1;
+}
+.zest-sheet .zest-head.zest-sortable > span:first-child {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-inline: 0.25em 1.75em;
+}
+.zest-sheet .zest-sort[data-sort="ascending"], .zest-sheet .zest-sort[data-sort="descending"] {
+    font-size: 0.8em;
 }
 .zest-sheet .zest-resize {
     position: absolute;
@@ -783,6 +812,9 @@ class SpreadSheet extends BaseComponent {
         keepText: {type: Boolean, attribute: 'keep-text', render: false},
         // Data entry: a changed row that also changed elsewhere shows it, and does not go until the person decides
         showConflicts: {type: Boolean, attribute: 'show-conflicts', render: false},
+        // Data entry: 'internal', the sheet sorts the rows. 'external': the sheet sends spreadsheet-sort,
+        // shows the sort in the header, and the application sorts and sets `records`.
+        sort: {type: String, default: 'internal', render: false},
         labels: {type: Object, attribute: false, default: () => ({})},
         cellHint: {attribute: false, default: null},
         optionsRule: {type: Function, attribute: false, default: null},
@@ -810,6 +842,9 @@ class SpreadSheet extends BaseComponent {
     validateRow = null;
     // (record, context) => an id for a new row, before its send, for example crypto.randomUUID()
     newRecordId = null;
+    // Data entry: the key of the column that sorts the rows, and 'ascending' or 'descending'
+    sortKey = null;
+    sortDirection = null;
     // The reason for the next leave of a row: 'enter' for the Enter key
     #leaving = null;
     #lockNotice = null;
@@ -989,6 +1024,13 @@ class SpreadSheet extends BaseComponent {
             this.#clip = null;
         }
         model.setRecordColumns(layout, () => this.#records.inputsForColumns(new Set(layout.mapping)));
+        if (this.sortKey !== null && this.#sortColumn(this.sortKey) < 0) {
+            this.sortKey = null;
+            this.sortDirection = null;
+            if (this.sort !== 'external') { this.#records.setRecords(this.#records.records); }
+        }
+        this.#all = true;
+        this.#updateActions();
         clearTimeout(this.#leaveTimer);
         if (this.#edit) {
             this.#attachTypeahead(this.#edit);
@@ -1067,6 +1109,71 @@ class SpreadSheet extends BaseComponent {
         return this.#asCode(() => this.#records.discard(row));
     }
 
+    // ---------- Sort ----------
+
+    // Data entry: sorts the rows by a column with `sortable: true`. direction is 'ascending',
+    // 'descending', or null for the order of `records`. With an event (from the person), the sheet
+    // sends spreadsheet-sort first, and preventDefault() stops the sort.
+    sortBy(key, direction = 'ascending', event = null) {
+        if (!this.#records) { throw new Error('The sheet sorts only records. Set `records` first.'); }
+        if (key !== null && this.#sortColumn(key) < 0) { throw new Error(`The sheet has no sortable column with the key ${key}`); }
+        const next = direction && key !== null ? direction : null;
+        if (event && !this.emit('spreadsheet-sort', {key: next ? key : null, direction: next}, {cancelable: true})) { return false; }
+        this.sortKey = next ? key : null;
+        this.sortDirection = next;
+        if (this.sort !== 'external') {
+            // The rows of a range go to different places, so the selection becomes the active cell.
+            // The active row follows its record.
+            this.#focus = {...this.#anchor};
+            this.#asCode(() => this.#records.setRecords(this.#records.records));
+        }
+        this.#all = true;
+        this.#updateActions();
+        this.invalidate();
+        if (event) {
+            const col = this.#sortColumn(key);
+            this.#say(sheetLabel(this, 'sorted', next ? this.#columnLabel(col) : '', next));
+        }
+        return true;
+    }
+
+    // Ascending, then descending, then the order of `records`
+    toggleSort(key, event = null) {
+        if (!this.#records || this.#sortColumn(key) < 0) { return false; }
+        const next = this.sortKey !== key ? 'ascending' : this.sortDirection === 'ascending' ? 'descending' : null;
+        return this.sortBy(next ? key : null, next, event);
+    }
+
+    // The visible column with this key and `sortable: true`, or -1
+    #sortColumn(key) {
+        if (key === null || key === undefined || !this.#records) { return -1; }
+        for (let col = 0; col < this.model.columnCount; col++) {
+            const info = this.model.column(col);
+            if (info.key === key && info.sortable) { return col; }
+        }
+        return -1;
+    }
+
+    #columnLabel(col) {
+        const title = this.model.column(col).title;
+        return title ? String(title) : columnName(col);
+    }
+
+    // The order of the indexes of `records`, or null for the order of `records`
+    #recordOrder(records) {
+        if (this.sort === 'external' || !this.sortDirection) { return null; }
+        const col = this.#sortColumn(this.sortKey);
+        if (col < 0) { return null; }
+        const {key, sortValue} = this.model.column(col);
+        return sortOrder(records, {key, sortValue}, this.sortDirection, this.effectiveLocale);
+    }
+
+    #sortActive(e) {
+        const key = this.model.column(this.#anchor.col).key;
+        if (this.#sortColumn(key) < 0) { return; }
+        this.toggleSort(key, e ?? new Event('sort'));
+    }
+
     #startRecords() {
         if (!this.#records) {
             this.#records = new RecordRows(this.#recordHost());
@@ -1094,6 +1201,7 @@ class SpreadSheet extends BaseComponent {
             validateRow: () => this.validateRow,
             newRecordId: () => this.newRecordId,
             editingRow: () => (this.#edit ? this.#edit.row : -1),
+            recordOrder: (records) => this.#recordOrder(records),
             columns: () => {
                 const list = [];
                 for (let col = 0; col < this.model.recordColumnCount; col++) {
@@ -1519,6 +1627,9 @@ class SpreadSheet extends BaseComponent {
             insertColumn: make('insertColumn', 'Insert column', null, () => { if (editing()) { this.#changeStructure('insertColumn', 'col', this.selection, () => this.model.insertColumns(this.selection.left, this.selection.right - this.selection.left + 1)); } }),
             submitRow: make('submitRow', 'Send row', null, () => this.submitRow(), {enabled: false}),
             discardRow: make('discardRow', 'Discard row changes', null, () => this.discardRow(), {enabled: false}),
+            sortAscending: make('sortAscending', 'Sort ascending', null, () => this.#sortAction('ascending'), {enabled: false}),
+            sortDescending: make('sortDescending', 'Sort descending', null, () => this.#sortAction('descending'), {enabled: false}),
+            clearSort: make('clearSort', 'Clear sort', null, () => { if (this.#records && this.sortKey !== null) { this.sortBy(null, null, new Event('sort')); } }, {enabled: false}),
             deleteColumn: make('deleteColumn', 'Delete column', null, () => { if (editing()) { this.#changeStructure('deleteColumn', 'col', this.selection, () => { this.model.deleteColumns(this.selection.left, this.selection.right - this.selection.left + 1); this.#clampSelection(); }); } }),
         };
         // A checkable action changes its checked state before it runs. The style decides it, so set it back.
@@ -1529,7 +1640,14 @@ class SpreadSheet extends BaseComponent {
         const keys = Object.values(this.actions).filter(action => !['cut', 'copy', 'paste'].includes(action.id));
         keys.push(new Action({id: 'redoShift', shortcut: 'Mod+Shift+Z', run: () => this.actions.redo.trigger()}));
         keys.push(new Action({id: 'clearBack', shortcut: 'Backspace', run: () => this.actions.clear.trigger()}));
+        keys.push(new Action({id: 'toggleSort', shortcut: 'Alt+Shift+S', run: () => this.#asUser(() => this.#sortActive())}));
         this.#shortcuts = new ShortcutMap(keys, {ignoreInFields: false});
+    }
+
+    #sortAction(direction) {
+        const key = this.model.column(this.#anchor.col).key;
+        if (this.#sortColumn(key) < 0) { return; }
+        this.sortBy(key, direction, new Event('sort'));
     }
 
     #updateActions() {
@@ -1548,6 +1666,11 @@ class SpreadSheet extends BaseComponent {
         const state = this.#records?.stateOf(this.#anchor.row);
         this.actions.submitRow.enabled = writable && ['changed', 'draft', 'error'].includes(state);
         this.actions.discardRow.enabled = writable && ['changed', 'draft', 'error'].includes(state);
+        // Sorting changes only the order of the rows, so a read-only sheet can sort
+        const sortable = this.#sortColumn(this.#model.column(this.#anchor.col).key) >= 0;
+        this.actions.sortAscending.enabled = sortable;
+        this.actions.sortDescending.enabled = sortable;
+        this.actions.clearSort.enabled = Boolean(this.#records) && this.sortKey !== null;
         const style = this.#model.getCell(this.#anchor.row, this.#anchor.col).style ?? {};
         bold.checked = Boolean(style.bold);
         italic.checked = Boolean(style.italic);
@@ -1818,6 +1941,17 @@ class SpreadSheet extends BaseComponent {
                 head.element.setAttribute('aria-colindex', col + 2);
                 head.element.dataset.col = col;
                 head.resize.dataset.col = col;
+                head.sort.dataset.col = col;
+                const key = model.column(col).key;
+                const sortable = this.#sortColumn(key) >= 0;
+                const sorted = sortable && this.sortKey === key ? this.sortDirection : null;
+                head.sort.hidden = !sortable;
+                // The sign comes from CSS, so that the text of the header stays its label
+                head.sort.dataset.sort = sorted ?? 'none';
+                head.sort.title = sortable ? sheetLabel(this, 'sortTitle') : '';
+                head.sort.classList.toggle('zest-sorted', Boolean(sorted));
+                head.element.classList.toggle('zest-sortable', sortable);
+                if (sorted) { head.element.setAttribute('aria-sort', sorted); } else { head.element.removeAttribute('aria-sort'); }
             }
             if (head.inRange !== inRange) {
                 head.inRange = inRange;
@@ -2057,13 +2191,19 @@ class SpreadSheet extends BaseComponent {
             element.setAttribute('role', 'columnheader');
             element.dataset.kind = 'column';
             const label = document.createElement('span');
+            // A sortable column has a button for the sort, for a pointer. The keyboard uses Alt+Shift+S.
+            const sort = document.createElement('span');
+            sort.className = 'zest-sort';
+            sort.dataset.kind = 'sort';
+            sort.setAttribute('aria-hidden', 'true');
+            sort.hidden = true;
             const resize = document.createElement('div');
             resize.className = 'zest-resize';
             resize.dataset.kind = 'resize';
             resize.setAttribute('aria-hidden', 'true');
-            element.append(label, resize);
+            element.append(label, sort, resize);
             headRow.append(element);
-            this.#headPool.push({element, label, resize, col: -1, inRange: null});
+            this.#headPool.push({element, label, sort, resize, col: -1, inRange: null});
         }
         const fragment = document.createDocumentFragment();
         for (let p = 0; p < rows; p++) {
@@ -2837,6 +2977,13 @@ class SpreadSheet extends BaseComponent {
         if (this.#edit && this.#asUser(() => this.#commitEdit()) === false) { e.preventDefault(); return; }
         const lastRow = this.model.rowCount - 1;
         const lastCol = this.model.columnCount - 1;
+        if (kind === 'sort') {
+            e.preventDefault();
+            this.focus();
+            const key = this.model.column(Number(target.dataset.col)).key;
+            this.#asUser(() => this.toggleSort(key, e));
+            return;
+        }
         if (kind === 'resize') {
             if (this.readOnly) { return; }
             e.preventDefault();

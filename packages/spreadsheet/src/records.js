@@ -116,7 +116,11 @@ export class RecordRows {
         const used = new Set();
         const writes = [];
         const conflicts = [];
-        records.forEach((record, index) => {
+        // The sort of the sheet gives the order of the rows. A row follows its record in `records`,
+        // so a row that the person changed sorts by the data, not by the text of the person.
+        const order = host.recordOrder(records) ?? records.keys();
+        for (const index of order) {
+            const record = records[index];
             const id = this.#idOf(record, index);
             ids.add(id);
             const oldIndex = byId.get(id) ?? sentById.get(id);
@@ -124,7 +128,7 @@ export class RecordRows {
                 const item = {kind: 'record', id, record, state: 'clean'};
                 writes.push({item, record});
                 next.push(item);
-                return;
+                continue;
             }
             used.add(oldIndex);
             const item = old[oldIndex];
@@ -157,7 +161,7 @@ export class RecordRows {
             item.id = id;
             mapping[oldIndex] = next.length;
             next.push(item);
-        });
+        }
         // A changed record row whose record went away stays, so that the person can decide
         old.forEach((item, index) => {
             if (used.has(index) || item.kind !== 'record') { return; }

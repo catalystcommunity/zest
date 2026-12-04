@@ -379,3 +379,39 @@ test.describe('type-ahead and validators', () => {
         await expect(page.getByTestId('validator-int-output')).toHaveText('max: Type a number that is 120 or less.');
     });
 });
+
+test.describe('spreadsheet sort', () => {
+    test('the sort button and Alt+Shift+S sort the records, and a click on the header still selects the column', async ({page}) => {
+        const sheet = await open(page, 'sheet-entry-element');
+        const items = () => sheet.evaluate(element => [0, 1, 2].map(row => element.model.getInput(row, 0)));
+        const itemHead = sheet.locator('[role="columnheader"][aria-colindex="2"]');
+        const sortButton = itemHead.locator('.zest-sort');
+        await expect(sortButton).toBeVisible();
+        // A column without sortable has no button
+        await expect(sheet.locator('[role="columnheader"][aria-colindex="5"] .zest-sort')).toBeHidden();
+        const box = await sortButton.boundingBox();
+        const head = await itemHead.boundingBox();
+        expect(box.x + box.width).toBeLessThanOrEqual(head.x + head.width);
+        await sortButton.click();
+        await expect(itemHead).toHaveAttribute('aria-sort', 'ascending');
+        expect(await items()).toEqual(['Laptops', 'Licenses', 'Training']);
+        await sortButton.click();
+        await expect(itemHead).toHaveAttribute('aria-sort', 'descending');
+        expect(await items()).toEqual(['Training', 'Licenses', 'Laptops']);
+        await expect(page.getByTestId('sheet-entry-log')).toContainText('sort item descending');
+        // A click on the label selects the column, and does not sort
+        await itemHead.locator('span').first().click();
+        await expect(itemHead).toHaveAttribute('aria-sort', 'descending');
+        expect(await sheet.evaluate(element => element.selection)).toMatchObject({left: 0, right: 0, top: 0});
+        // The keyboard: quantity, ascending
+        await cell(sheet, 'C1').click();
+        await page.keyboard.press('Alt+Shift+S');
+        await expect(sheet.locator('[role="columnheader"][aria-colindex="4"]')).toHaveAttribute('aria-sort', 'ascending');
+        expect(await sheet.evaluate(element => [0, 1, 2].map(row => element.model.getInput(row, 2)))).toEqual(['2', '4', '10']);
+        await expect(itemHead).not.toHaveAttribute('aria-sort', /./);
+        // The entry rows stay last
+        expect(await states(sheet)).toEqual(['clean', 'clean', 'clean', 'empty', 'empty']);
+        const results = await new AxeBuilder({page}).include('[data-testid="sheet-entry-element"]').analyze();
+        expect(results.violations).toEqual([]);
+    });
+});

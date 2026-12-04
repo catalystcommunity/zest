@@ -1,6 +1,8 @@
 // Type declarations for @catalystcommunity/data-views. The source is JavaScript; keep this
 // file in step with src/*.js. __tests__/types.spec.js checks that each export has a declaration.
 import { BaseComponent } from '@catalystcommunity/base-components';
+import type { SortDirection } from '@catalystcommunity/base-components';
+export type { SortDirection };
 
 /** A key that stays with an item. The default is `item.id`, then the index (for a tree, the node). */
 export type ViewKey = unknown;
@@ -253,8 +255,6 @@ export declare class ShadowTreeView<N extends TreeNode = TreeNode> extends TreeV
 }
 
 // TableView
-
-export type SortDirection = 'ascending' | 'descending';
 
 export interface TableColumn<T = unknown> {
     key: string;

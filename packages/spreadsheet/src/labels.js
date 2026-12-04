@@ -46,6 +46,8 @@ const defaults = {
     options: title => `${title} options`,
     functions: 'Functions',
     column: name => `Column ${name}`,
+    sortTitle: 'Sort (Alt+Shift+S)',
+    sorted: (column, direction) => direction ? `Sorted by ${column}, ${direction}` : 'Not sorted',
     formulaError: code => `The formula gives ${code}.`,
     invalidValue: 'The value is not valid.',
 };

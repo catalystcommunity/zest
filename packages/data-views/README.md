@@ -108,6 +108,7 @@ A column is `{key, label, width, type, sortable, resizable, align, format, rende
 - `sort="external"`: the table sends `table-view-sort` and shows the sort arrow, but the application sorts and sets `items`.
 - The table sorts in the locale order, and a number in text sorts by its value ("item 2" before "item 10"). The sort is stable. An empty value goes last.
 - `sortBy(key, direction)` sorts from code. `direction` is `ascending`, `descending`, or `null`.
+- `tableSortOrder(items, column, direction, locale)` gives the sorted order with no DOM. It is `sortOrder` from `@catalystcommunity/base-components`. An empty value or an invalid date goes last.
 - `setColumnWidth(index, width)` and `columnWidths` change and read the widths. The table does not render rows for a width change.
 - The columns are not virtual. Use fewer than about 50 columns.
 

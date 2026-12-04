@@ -545,3 +545,4 @@ export { RovingFocus, isRtl, isDisabled } from './focus.js';
 export { placePopup, placePopupAt } from './popup.js';
 export { observeResize, observeVisibility } from './observe.js';
 export { tokenAliases, visuallyHidden } from './tokens.js';
+export { sortOrder } from './sort.js';

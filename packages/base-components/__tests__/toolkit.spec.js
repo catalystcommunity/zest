@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
     BaseComponent, OpenShadowComponent, flushRenders, isRenderScheduled, tagFor, createElementOf, defineElements,
-    RovingFocus, placePopup, tokenAliases, observeResize, observeVisibility,
+    RovingFocus, placePopup, tokenAliases, observeResize, observeVisibility, sortOrder,
 } from '../src';
 
 class TypedComponent extends BaseComponent {
@@ -404,5 +404,14 @@ describe('shared observers', () => {
         vi.stubGlobal('IntersectionObserver', undefined);
         expect(observeVisibility(document.createElement('div'), () => {})()).toBeUndefined();
         vi.unstubAllGlobals();
+    });
+});
+
+describe('sortOrder', () => {
+    it('is stable, puts an empty or invalid value last, and sorts text in the locale order', () => {
+        const items = [{v: 'item 10'}, {v: null}, {v: 'Item 2'}, {v: new Date('bad')}, {v: 'item 2'}];
+        expect(sortOrder(items, {key: 'v'}, 'ascending', 'en')).toEqual([2, 4, 0, 1, 3]);
+        expect(sortOrder(items, {key: 'v'}, 'descending', 'en')).toEqual([0, 2, 4, 1, 3]);
+        expect(sortOrder([{n: 3}, {n: 1}], {sortValue: item => -item.n}, 'ascending')).toEqual([0, 1]);
     });
 });
