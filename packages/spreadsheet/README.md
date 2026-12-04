@@ -52,6 +52,7 @@ sheet.addEventListener('spreadsheet-change', (e) => save(e.detail.changes));
 | `show-conflicts` | | Data entry: a changed row that also changed elsewhere shows it, and does not go until the person decides. See "Work That Is Not Lost". |
 | `keep-text` | | Data entry: a text value of a record stays a text, also when it reads as a number or a date. |
 | `quiet-rows` | | Data entry with `submit-on="change"`: the problems of a row show when the person leaves it, not while they type. |
+| `sort` | `internal` | Data entry: `internal`, the sheet sorts the rows. `external`, the sheet sends `spreadsheet-sort` and shows the sort, and the application sorts and sets `records`. See "Sorting". |
 
 ## Cells and Types
 
@@ -132,6 +133,7 @@ The grid is one stop in the tab order. The active cell has `aria-activedescendan
 | Ctrl+B, Ctrl+I | Bold, italic. |
 | Ctrl+; | Put the date of today. |
 | Alt+Shift+Right, Alt+Shift+Left | Make the column wider or narrower by 16 pixels. |
+| Alt+Shift+S | Data entry: sort by the active column, if it is sortable. Ascending, then descending, then the order of `records`. |
 | Escape | Stop a cut. |
 
 During an edit:
@@ -163,6 +165,7 @@ A key that starts an input method starts an edit, and the composed text goes int
 - In a formula, after an operator: click a cell to put a reference to it in the formula. Drag to make a range. Shift and a click make the range larger.
 - Click a column header or a row header to select the column or the row. Drag across headers to select many. Click the corner to select all.
 - Drag the edge of a column header to change the width of the column. The edge is 24 pixels wide.
+- Data entry: click the sort button (⇅) in the header of a sortable column to sort. A click elsewhere in the header selects the column.
 
 ## Copy and Paste
 
@@ -220,12 +223,13 @@ Each event bubbles and is composed. A change from code sends no event.
 | `spreadsheet-edit-refused` | `{row, col, address, text, message}` | A `strict` column did not take the text of the editor. The editor stays open. |
 | `spreadsheet-row-submit` | the row context, see "Data Entry" | Before `onSubmitRow`. Cancelable: `preventDefault()` stops the send. |
 | `spreadsheet-row-state` | `{row, state, value, error}` | A send of a row ended: `sent` or `error`. |
+| `spreadsheet-sort` | `{key, direction}` | The user sorts. `key` and `direction` are `null` when the sort stops. Cancelable: `preventDefault()` stops the sort. |
 
 The model sends `change` for each change, also from code: `{changes, cells, history: {canUndo, canRedo}}`. `cells` holds the key of each cell to show again, also the recalculated cells.
 
 ## Actions
 
-`sheet.actions` holds an `Action` from `@catalystcommunity/actions` for each command: `undo`, `redo`, `cut`, `copy`, `paste`, `clear`, `fillDown`, `fillRight`, `bold`, `italic`, `today`, `selectAll`, `insertRow`, `deleteRow`, `insertColumn`, `deleteColumn`, `submitRow`, and `discardRow`. In data entry, the actions that add or delete rows and columns are disabled. `submitRow` and `discardRow` are enabled when the active row has changes. A menu or a toolbar can use the same actions. The state of each action follows the sheet: `undo` is enabled only when there is a step to undo, and `bold` is checked when the active cell is bold.
+`sheet.actions` holds an `Action` from `@catalystcommunity/actions` for each command: `undo`, `redo`, `cut`, `copy`, `paste`, `clear`, `fillDown`, `fillRight`, `bold`, `italic`, `today`, `selectAll`, `insertRow`, `deleteRow`, `insertColumn`, `deleteColumn`, `submitRow`, `discardRow`, `sortAscending`, `sortDescending`, and `clearSort`. In data entry, the actions that add or delete rows and columns are disabled. `submitRow` and `discardRow` are enabled when the active row has changes. `sortAscending` and `sortDescending` sort by the active column, and are enabled when it is sortable. `clearSort` is enabled when the rows are sorted. A menu or a toolbar can use the same actions. The state of each action follows the sheet: `undo` is enabled only when there is a step to undo, and `bold` is checked when the active cell is bold.
 
 ## Methods and Properties
 
@@ -241,6 +245,7 @@ The model sends `change` for each change, also from code: `{changes, cells, hist
 - `setColumnWidth(col, pixels)`, `widthOf(col)`.
 - `isLocked(row, col)`, `refresh()`, `optionsOf(col, row?)`. See "Locked Cells" and "Validation".
 - `setColumns(list)`, `records`, `rowState(row)`, `rowError(row)`, `rowRecord(row)`, `submitRow(row)`, `submitAll()`, `discardRow(row)`. See "Data Entry".
+- `sortBy(key, direction, event)`, `toggleSort(key, event)`, `sortKey`, `sortDirection`. See "Sorting".
 - `watch(callback)` calls back after each change of the selection, the data, or the editor text. It returns the removal function. `FormulaBar` uses it.
 
 The model also has `setColumns(list)`, `columnType(col)`, `setRow(row, {locked})`, `isLocked(row, col)`, `setLocked(range, true | false | null)`, `getMark(row, col)`, `setMarks(list)`, `setCells(changes, {history: false})`, `setRowCount(count)`, `remapRows(mapping, rowCount)`, `withGuard(guard, fn)`, `historyCells('undo' | 'redo')`, `forEachCell(fn)`, `copy(range)`, `paste(target, copy)`, `pasteText(target, text)`, `fill(range, 'down' or 'right')`, `clear(range)`, `batch(fn)`, `dataEdge(row, col, dRow, dCol)`, `usedRange`, and `summary(range)`. `summary` gives `{count, numbers, sum, average}` for a status bar. `batch(fn)` puts many changes into one undo step and one event.
@@ -422,7 +427,7 @@ socket.addEventListener('message', () => {
 - The column decides the type of a value. A text value goes through the type or the validator of its column, as typed input does: in a number column, `'0042'` becomes the number 42. With `keep-text`, a text value stays a text, also when it reads as a number or a date.
 - A text from the data never becomes a formula. `'=1+1'` stays the text `=1+1`, so that a value from outside cannot calculate.
 - A record cell that the data writes is not an undo step. The undo of the person stays correct when rows move.
-- In data entry, the person does not add or delete rows or columns.
+- In data entry, the person does not add or delete rows or columns. The person can sort the rows by a sortable column. See "Sorting".
 
 ### Work That Is Not Lost
 
@@ -435,6 +440,31 @@ The rows that the person does not change follow `records` at once. A row that th
 - A new version of a changed record waits. It goes into the row when the person discards the changes, or when the row is sent.
 - With `show-conflicts`, a changed row whose record also changed elsewhere shows it. The row header has the sign ≠ and the changed fields, and the sheet sends `spreadsheet-row-conflict` with `{row, original, incoming, fields}`. The row does not go until the person decides: `keepRowChanges(row)` keeps the changes on top of the new version, and `discardRow(row)` takes the new version. `rowConflict(row)` gives the conflict. Without `show-conflicts`, the context of a send has `conflict`, so that the application can decide.
 - A changed record that goes away from `records` stays in the sheet. The context of its send has `gone: true`, so that the application can decide.
+
+### Sorting
+
+A data entry sheet can sort its rows by a column. Sorting is off by default. Set `sortable: true` on the columns that the person can sort:
+
+```js
+sheet.setColumns([
+  {key: 'item', title: 'Item', sortable: true},
+  {key: 'due', title: 'Due', type: 'date', sortable: true},
+  {key: 'status', title: 'Status', options: STATUS, sortable: true, sortValue: record => STATUS_ORDER[record.status]},
+  {key: 'notes', title: 'Notes'},
+]);
+sheet.sortBy('due', 'ascending');
+```
+
+- The header of a sortable column has a sort button. Alt+Shift+S sorts by the active column. Each one goes from ascending, to descending, to the order of `records`. The header of the sorted column has `aria-sort`, and the live region tells the sort.
+- `sortBy(key, direction)` sorts from code. `direction` is `ascending`, `descending`, or `null`. `sortBy(null)` gives the order of `records`. `sortKey` and `sortDirection` give the current sort. With no records, or with a key that is not a sortable column, `sortBy` throws an error.
+- The sheet sorts by `record[key]`, or by `sortValue(record)` when the column has it. Use `sortValue` for a column with options, to sort by the label or by a rank in place of the stored value, and for a calculated column. The sort is the same as in `table-view` of `@catalystcommunity/data-views`, with `sortOrder` from `@catalystcommunity/base-components`: numbers, dates, and booleans by value; text in the locale order of the sheet, with a number in text by its value ("item 2" before "item 10"). The sort is stable. An empty value goes last in both directions.
+- The sort changes only the order of the rows. `records` stays as the application gave it, and the sheet keeps the sort when new `records` come.
+- A row follows its record. A row that the person changed sorts by its record in `records`, not by the text of the person, so a row does not move while the person types. The rows of records that went away come after the sorted rows, and the entry rows come last.
+- After a sort, the selection is the active cell. The active row follows its record, and stays at the same place on the screen.
+- With `sort="external"`, the sheet does not sort. It sends `spreadsheet-sort` and shows the sort in the header. The application sorts, for example on the server, and sets `records`.
+- When the person sorts, the sheet sends `spreadsheet-sort` first. `preventDefault()` stops the sort. A sort from code sends no event.
+- When `setColumns()` removes the sorted column, or makes it not sortable, the rows go back to the order of `records`.
+- A sheet that is not for data entry does not sort. A sort there would move the cells that formulas refer to.
 
 ### Row States
 

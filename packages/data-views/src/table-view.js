@@ -1,4 +1,4 @@
-import { isRtl } from "@catalystcommunity/base-components";
+import { isRtl, sortOrder } from "@catalystcommunity/base-components";
 import { VirtualView, viewStyles } from "./virtual.js";
 
 const tableStyles = `
@@ -97,8 +97,7 @@ function formatter(kind, locale) {
     const key = `${kind}|${locale ?? ''}`;
     if (!formatters.has(key)) {
         formatters.set(key, kind === 'number' ? new Intl.NumberFormat(locale || undefined)
-            : kind === 'date' ? new Intl.DateTimeFormat(locale || undefined, {dateStyle: 'medium'})
-                : new Intl.Collator(locale || undefined, {numeric: true, sensitivity: 'base'}));
+            : new Intl.DateTimeFormat(locale || undefined, {dateStyle: 'medium'}));
     }
     return formatters.get(key);
 }
@@ -116,34 +115,9 @@ export function formatCell(column, value, item, locale) {
     return String(value);
 }
 
-// The order of the items, sorted by a column, with no DOM. The sort is stable: items with the same
-// value keep their order. An empty value goes last in both directions.
-export function sortOrder(items, column, direction, locale) {
-    const key = column.key;
-    const value = column.sortValue ?? ((item) => item?.[key]);
-    const values = items.map(item => value(item));
-    const order = Array.from(items, (item, index) => index);
-    const sign = direction === 'descending' ? -1 : 1;
-    const collator = formatter('collator', locale);
-    const typed = (v) => (v instanceof Date ? v.getTime() : v);
-    order.sort((a, b) => {
-        const x = typed(values[a]);
-        const y = typed(values[b]);
-        const xEmpty = x === null || x === undefined || x === '';
-        const yEmpty = y === null || y === undefined || y === '';
-        if (xEmpty || yEmpty) { return xEmpty === yEmpty ? a - b : (xEmpty ? 1 : -1); }
-        let result;
-        if (typeof x === 'number' && typeof y === 'number') {
-            result = x - y;
-        } else if (typeof x === 'boolean' && typeof y === 'boolean') {
-            result = Number(x) - Number(y);
-        } else {
-            result = collator.compare(String(x), String(y));
-        }
-        return result * sign || a - b;
-    });
-    return order;
-}
+// The order of the items, sorted by a column, with no DOM. The code is in base-components, so
+// that the spreadsheet sorts in the same way.
+export { sortOrder };
 
 const ALIGN = {end: 'zest-end', right: 'zest-end', center: 'zest-center'};
 const MIN_WIDTH = 48;

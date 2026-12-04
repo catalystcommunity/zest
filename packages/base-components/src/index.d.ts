@@ -145,3 +145,12 @@ export declare function observeVisibility(element: Element, callback: (entry: In
 export declare function tokenAliases(widget: string, family?: string): string;
 /** CSS declarations that hide an element and keep it for a screen reader. */
 export declare const visuallyHidden: string;
+
+export type SortDirection = 'ascending' | 'descending';
+/** A column to sort by: the field `key`, or `sortValue` to give the value. */
+export interface SortColumn<T = any> {
+    key?: string;
+    sortValue?(item: T): unknown;
+}
+/** The order of the item indexes, sorted by a column. Stable; an empty value goes last. */
+export declare function sortOrder<T>(items: readonly T[], column: SortColumn<T>, direction: SortDirection, locale?: string | null): number[];

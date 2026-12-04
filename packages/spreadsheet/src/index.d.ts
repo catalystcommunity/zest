@@ -1,6 +1,6 @@
 // Type declarations for @catalystcommunity/spreadsheet. The source is JavaScript; keep this
 // file in step with src/*.js. __tests__/types.spec.js checks that each export has a declaration.
-import { BaseComponent, type Removal } from '@catalystcommunity/base-components';
+import { BaseComponent, type Removal, type SortDirection } from '@catalystcommunity/base-components';
 import type { Action } from '@catalystcommunity/actions';
 import type { ValidationResult, Validator } from '@catalystcommunity/validators';
 
@@ -147,6 +147,10 @@ export interface SheetColumn {
     options?: readonly (string | number | {value: unknown; label?: string})[];
     /** The person cannot change the cells, unless a cell or its row says otherwise. */
     locked?: boolean;
+    /** In data entry, the person can sort the rows by this column. Off by default. */
+    sortable?: boolean;
+    /** In data entry, gives the value to sort by. The default is `record[key]`. */
+    sortValue?(record: any): unknown;
     /** In data entry, a calculated column: the formula for the first row. Each row gets a copy. */
     formula?: string;
 }
@@ -385,7 +389,10 @@ export declare class FormulaBar extends BaseComponent {
 
 export type SpreadSheetActionId = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'clear' | 'fillDown' | 'fillRight'
     | 'bold' | 'italic' | 'today' | 'selectAll' | 'insertRow' | 'deleteRow' | 'insertColumn' | 'deleteColumn'
-    | 'submitRow' | 'discardRow';
+    | 'submitRow' | 'discardRow' | 'sortAscending' | 'sortDescending' | 'clearSort';
+
+/** Cancelable: `preventDefault()` stops the sort. `key` and `direction` are null for the order of `records`. */
+export interface SpreadSheetSortDetail { key: string | null; direction: SortDirection | null; }
 
 export interface SheetCellLocation extends CellPosition {
     address: string;
@@ -437,6 +444,9 @@ export interface SheetLabels {
     options?: (title: string) => string;
     functions?: string;
     column?: (name: string) => string;
+    sortTitle?: string;
+    /** `direction` is null when the sort stops. */
+    sorted?: (column: string, direction: SortDirection | null) => string;
     formulaError?: (code: string) => string;
     invalidValue?: string;
 }
@@ -548,6 +558,11 @@ export declare class SpreadSheet extends BaseComponent {
     keepText: boolean;
     /** Data entry: a changed row that also changed elsewhere shows it, and does not go until the person decides. Attribute `show-conflicts`. */
     showConflicts: boolean;
+    /** Data entry: 'internal', the sheet sorts the rows. 'external': the sheet sends `spreadsheet-sort` and shows the sort, and the application sorts and sets `records`. */
+    sort: 'internal' | 'external' | string;
+    /** Data entry: the key of the column that sorts the rows, or null. */
+    sortKey: string | null;
+    sortDirection: SortDirection | null;
     /** Messages of the validators for this sheet, by reason, for example a translation. They win over `setValidatorMessages`; the messages of a validator win over them. */
     messages: Partial<Record<string, string | ((...args: any[]) => string)>> | null;
 
@@ -650,6 +665,10 @@ export declare class SpreadSheet extends BaseComponent {
     submitAll(): number;
     /** Puts a row back as its record, or empties an entry row. */
     discardRow(row?: number): boolean;
+    /** Data entry: sorts by a column with `sortable: true`. `null` gives the order of `records`. With an event, sends `spreadsheet-sort` first; the result is false when it was stopped. Throws with no records or no sortable column with the key. */
+    sortBy(key: string | null, direction?: SortDirection | null, event?: Event | null): boolean;
+    /** Ascending, then descending, then the order of `records`. False for a column that does not sort. */
+    toggleSort(key: string, event?: Event | null): boolean;
 }
 
 export declare class ShadowSpreadSheet extends SpreadSheet {
@@ -674,6 +693,7 @@ declare global {
         'spreadsheet-row-submit': CustomEvent<SheetSubmitContext>;
         'spreadsheet-row-state': CustomEvent<SpreadSheetRowStateDetail>;
         'spreadsheet-row-conflict': CustomEvent<SheetRowConflict & {row: number}>;
+        'spreadsheet-sort': CustomEvent<SpreadSheetSortDetail>;
     }
 }
 

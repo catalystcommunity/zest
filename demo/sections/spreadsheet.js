@@ -123,6 +123,8 @@ function largeCard() {
 
 // Data entry: the records are the data of the application. A fake server keeps them, and a
 // second person adds rows, as a websocket would.
+const CATEGORIES = [{value: 'hardware', label: 'Hardware'}, {value: 'software', label: 'Software'}, {value: 'services', label: 'Services'}];
+
 function entryCard() {
   const log = makeLog('sheet-entry-log');
   let nextId = 4;
@@ -135,13 +137,14 @@ function entryCard() {
   const sheet = el('spread-sheet', {'entry-rows': '2', label: 'Orders', 'data-testid': 'sheet-entry-element'});
   sheet.style.setProperty('--zest-spread-sheet-height', '16em');
   sheet.setColumns([
-    {key: 'item', title: 'Item', validate: v.text({required: true, maxLength: 40}), width: 140},
-    {key: 'category', title: 'Category', validate: v.oneOf([{value: 'hardware', label: 'Hardware'}, {value: 'software', label: 'Software'}, {value: 'services', label: 'Services'}], {required: true}), width: 110},
-    {key: 'quantity', title: 'Quantity', validate: v.uint({required: true, max: 1000}), width: 90},
+    {key: 'item', title: 'Item', validate: v.text({required: true, maxLength: 40}), width: 140, sortable: true},
+    {key: 'category', title: 'Category', validate: v.oneOf(CATEGORIES, {required: true}), width: 110, sortable: true,
+      sortValue: record => CATEGORIES.find(option => option.value === record.category)?.label ?? record.category},
+    {key: 'quantity', title: 'Quantity', validate: v.uint({required: true, max: 1000}), width: 90, sortable: true},
     {key: 'price', title: 'Unit price', type: 'currency', decimals: 2, validate: v.decimal({scale: 2, min: 0}), width: 100},
     {key: 'paid', title: 'Paid', validate: v.bool(), display: 'checkbox', width: 60},
     {title: 'Total', type: 'currency', decimals: 2, formula: '=C1*D1', width: 110},
-    {key: 'due', title: 'Due', validate: v.date(), width: 110},
+    {key: 'due', title: 'Due', validate: v.date(), width: 110, sortable: true},
   ]);
   sheet.showConflicts = true;
   // A paid order is protected, as in a form that shows it
@@ -164,6 +167,7 @@ function entryCard() {
   });
   sheet.addEventListener('spreadsheet-row-state', (e) => log.add(`row ${e.detail.row + 1} ${e.detail.state}${e.detail.error ? `: ${e.detail.error}` : ''}`));
   sheet.addEventListener('spreadsheet-locked', (e) => log.add(`locked ${e.detail.operation} ${e.detail.cells.map(cell => cell.address).join(' ')}`));
+  sheet.addEventListener('spreadsheet-sort', (e) => log.add(e.detail.key ? `sort ${e.detail.key} ${e.detail.direction}` : 'sort off'));
   sheet.addEventListener('spreadsheet-row-conflict', (e) => log.add(`row ${e.detail.row + 1} changed elsewhere: ${e.detail.fields.join(', ')}`));
   const policy = el('select', {'data-testid': 'sheet-entry-policy', 'aria-label': 'Send a row'},
     ...['leave-row', 'enter', 'change', 'manual'].map(value => el('option', {value}, `Send on ${value}`)));
@@ -173,7 +177,7 @@ function entryCard() {
   locale.addEventListener('change', () => { sheet.locale = locale.value; sheet.focus(); });
   const {submitRow, discardRow, undo} = sheet.actions;
   return wide(card('sheet-entry', 'Data entry: typed and protected columns, with rows from another person',
-    el('p', {}, 'Type in the empty rows at the end. Tab goes to the next cell, and Enter goes to the start of the next row. Category lists its options as you type. Space changes Paid. Alt+Arrow Down opens the calendar of Due. A row goes to the server when you leave it. Paid rows are locked. Change a row, then click "Change row 2 elsewhere" to see a conflict.'),
+    el('p', {}, 'Type in the empty rows at the end. Tab goes to the next cell, and Enter goes to the start of the next row. Category lists its options as you type. Space changes Paid. Alt+Arrow Down opens the calendar of Due. A row goes to the server when you leave it. Paid rows are locked. Change a row, then click "Change row 2 elsewhere" to see a conflict. Click ⇅ in the header of Item, Category, Quantity, or Due to sort, or press Alt+Shift+S.'),
     el('div', {class: 'controls'},
       policy,
       actionButton(submitRow, 'sheet-entry-send', sheet), actionButton(discardRow, 'sheet-entry-discard', sheet), actionButton(undo, 'sheet-entry-undo', sheet),

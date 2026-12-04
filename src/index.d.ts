@@ -3,7 +3,7 @@
 import {
   ZestGlobalObject, BaseComponent, OpenShadowComponent, DataComponent, OpenShadowDataComponent, CheckCleanupCall,
   scheduleRender, isRenderScheduled, flushRenders, tagFor, createElementOf, defineElements,
-  RovingFocus, isRtl, isDisabled, placePopup, placePopupAt, tokenAliases, visuallyHidden, observeResize, observeVisibility,
+  RovingFocus, isRtl, isDisabled, placePopup, placePopupAt, tokenAliases, visuallyHidden, observeResize, observeVisibility, sortOrder,
 } from '@catalystcommunity/base-components';
 import BasicDataRegistry from '@catalystcommunity/basic-data-registry';
 import BasicDataService from '@catalystcommunity/basic-data-service';
@@ -32,7 +32,7 @@ export * from '@catalystcommunity/validators';
 export { 
   ZestGlobalObject, BaseComponent, OpenShadowComponent, DataComponent, OpenShadowDataComponent, CheckCleanupCall,
   scheduleRender, isRenderScheduled, flushRenders, tagFor, createElementOf, defineElements,
-  RovingFocus, isRtl, isDisabled, placePopup, placePopupAt, tokenAliases, visuallyHidden, observeResize, observeVisibility,
+  RovingFocus, isRtl, isDisabled, placePopup, placePopupAt, tokenAliases, visuallyHidden, observeResize, observeVisibility, sortOrder,
   BasicDataRegistry,
   BasicDataService,
   CalendarView, ShadowCalendarView,
